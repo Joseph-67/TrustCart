@@ -1,5 +1,6 @@
-// TrustCart — Prisma schema for MySQL
-// Run:  npx prisma migrate dev --name init
+// TrustCart — Prisma schema for MySQL (WAMP/MyISAM-safe index widths)
+// Note: VARCHAR widths are constrained so every index stays under the
+// 1000-byte MyISAM key limit on this dev machine.
 
 generator client {
   provider = "prisma-client-js"
@@ -15,12 +16,12 @@ datasource db {
 // ═══════════════════════════════════════════════════════════════════════════
 
 model User {
-  id                String   @id @default(uuid())
+  id                String   @id @default(uuid()) @db.VarChar(36)
   fullName          String
-  email             String   @unique
+  email             String   @unique @db.VarChar(191)
   passwordHash      String
-  stellarPublicKey  String?  @unique
-  avatarUrl         String?
+  stellarPublicKey  String?  @unique @db.VarChar(191)
+  avatarUrl         String?  @db.VarChar(512)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
@@ -39,9 +40,9 @@ model User {
 }
 
 model UserRole {
-  id        String   @id @default(uuid())
-  userId    String
-  role      String   // BUYER | SELLER | CLIENT | FREELANCER | SERVICE_PROVIDER | ADMIN
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  userId    String   @db.VarChar(36)
+  role      String   @db.VarChar(50) // BUYER | SELLER | CLIENT | FREELANCER | SERVICE_PROVIDER | ADMIN
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -55,32 +56,31 @@ model UserRole {
 // ═══════════════════════════════════════════════════════════════════════════
 
 model Escrow {
-  id                 String    @id @default(uuid())
+  id                 String    @id @default(uuid()) @db.VarChar(36)
 
   // Categorisation
-  category           String    // MARKETPLACE | FREELANCE | SERVICE
+  category           String    @db.VarChar(50) // MARKETPLACE | FREELANCE | SERVICE
 
   // Metadata
-  title              String
+  title              String    @db.VarChar(200)
   description        String?   @db.Text
 
   // Financial
-  amount             String    // XLM amount as decimal string
-  currency           String    @default("XLM")
+  amount             String    @db.VarChar(32)
+  currency           String    @default("XLM") @db.VarChar(8)
 
   // Status
-  status             String    @default("PENDING")
-  // PENDING → FUNDED → IN_PROGRESS → RELEASED/DISPUTED/CANCELLED/COMPLETED
+  status             String    @default("PENDING") @db.VarChar(20)
 
   // Parties
-  initiatorId        String
-  initiatorRole      String    // Role of initiator in this escrow
-  counterpartyId     String
-  counterpartyRole   String    // Role of counterparty in this escrow
+  initiatorId        String    @db.VarChar(36)
+  initiatorRole       String    @db.VarChar(50)
+  counterpartyId     String    @db.VarChar(36)
+  counterpartyRole    String    @db.VarChar(50)
 
   // Blockchain
-  contractId         String?   // Soroban contract address once deployed
-  txHash             String?   // Funding transaction hash
+  contractId         String?   @db.VarChar(64)
+  txHash             String?   @db.VarChar(64)
 
   // Timestamps
   expiresAt          DateTime?
@@ -88,10 +88,10 @@ model Escrow {
   updatedAt          DateTime  @updatedAt
 
   // Relations
-  initiator          User      @relation("EscrowInitiator",   fields: [initiatorId],    references: [id])
+  initiator          User      @relation("EscrowInitiator",    fields: [initiatorId],   references: [id])
   counterparty       User      @relation("EscrowCounterparty", fields: [counterpartyId], references: [id])
   milestones         Milestone[]
-  transactions       EscrowTransaction[]
+  transactions      EscrowTransaction[]
   events             EscrowEvent[]
 
   @@index([initiatorId])
@@ -105,14 +105,13 @@ model Escrow {
 // ═══════════════════════════════════════════════════════════════════════════
 
 model Milestone {
-  id          String    @id @default(uuid())
-  escrowId    String
-  title       String
+  id          String    @id @default(uuid()) @db.VarChar(36)
+  escrowId    String    @db.VarChar(36)
+  title       String    @db.VarChar(200)
   description String?   @db.Text
-  amount      String    // Portion of total XLM for this milestone
+  amount      String    @db.VarChar(32)
   dueDate     DateTime?
-  status      String    @default("PENDING")
-  // PENDING | SUBMITTED | APPROVED | RELEASED
+  status      String    @default("PENDING") @db.VarChar(20)
 
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -128,22 +127,21 @@ model Milestone {
 // ═══════════════════════════════════════════════════════════════════════════
 
 model EscrowTransaction {
-  id          String   @id @default(uuid())
-  escrowId    String
-  type        String   // FUND | RELEASE | REFUND | DISPUTE | MILESTONE_RELEASE
-  txHash      String   @unique
-  amount      String
-  currency    String   @default("XLM")
-  fromAddress String
-  toAddress   String
+  id          String   @id @default(uuid()) @db.VarChar(36)
+  escrowId    String   @db.VarChar(36)
+  type        String   @db.VarChar(32) // FUND | RELEASE | REFUND | DISPUTE | MILESTONE_RELEASE
+  txHash      String   @unique @db.VarChar(64)
+  amount      String   @db.VarChar(32)
+  currency    String   @default("XLM") @db.VarChar(8)
+  fromAddress String   @db.VarChar(64)
+  toAddress   String   @db.VarChar(64)
   ledger      Int?
-  memo        String?
+  memo        String?  @db.VarChar(255)
   createdAt   DateTime @default(now())
 
   escrow      Escrow   @relation(fields: [escrowId], references: [id])
 
   @@index([escrowId])
-  @@index([txHash])
   @@map("escrow_transactions")
 }
 
@@ -152,11 +150,11 @@ model EscrowTransaction {
 // ═══════════════════════════════════════════════════════════════════════════
 
 model EscrowEvent {
-  id        String   @id @default(uuid())
-  escrowId  String
-  actorId   String
-  type      String   // e.g. STATUS_CHANGED_TO_FUNDED, DISPUTE_OPENED
-  metadata  String?  @db.Text  // JSON string
+  id        String   @id @default(uuid()) @db.VarChar(36)
+  escrowId  String   @db.VarChar(36)
+  actorId   String   @db.VarChar(36)
+  type      String   @db.VarChar(64)
+  metadata  String?  @db.Text
   createdAt DateTime @default(now())
 
   escrow    Escrow   @relation(fields: [escrowId], references: [id])
