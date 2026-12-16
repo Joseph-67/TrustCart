@@ -21,7 +21,7 @@ Template/   Mosaic Next.js template (reference only — do not modify)
 |---|---|
 | Frontend | React 18, Vite, TypeScript, Tailwind CSS, shadcn-style components, Lucide, React Router v6, React Hook Form + Zod, Recharts, Sonner toasts |
 | Backend | Express 4, TypeScript, Prisma 5, MySQL, JWT, bcrypt |
-| Blockchain | @stellar/stellar-sdk v13, @creit.tech/stellar-wallets-kit v2 (static API), Soroban SDK 22 |
+| Blockchain | @stellar/stellar-sdk v13, @creit.tech/stellar-wallets-kit v2 (static API), Soroban SDK 23 (wasm build verified locally) |
 | Auth | JWT (7d), bcrypt (cost 12), RBAC |
 
 ## Design system
@@ -68,6 +68,17 @@ react-query-devtools, query-core, query-devtools (all 5.108.7).
 - alice@trustcart.dev / Password1 (BUYER, CLIENT)
 - bob@trustcart.dev   / Password1 (SELLER, FREELANCER)
 - resolver@trustcart.dev / Password1 (ADMIN — dispute resolver, sees /admin/disputes)
+
+## Rust toolchain on this machine (verified)
+- rustup installed via winget (`Rustlang.Rustup`); default host toolchain is **stable-x86_64-pc-windows-gnu**
+  (MSVC host lacks the VS C++ linker — GNU ships its own).
+- Targets installed: `x86_64-pc-windows-gnu`, `wasm32-unknown-unknown`.
+- Contract verified: `cargo build --target wasm32-unknown-unknown --release` succeeds (SDK 23.5.3),
+  artifact at `contracts/target/wasm32-unknown-unknown/release/trustcart_escrow.wasm` (git-ignored).
+- KNOWN ISSUE: `cargo test` / `--all-targets` fails inside `soroban-env-host` (testutils only) due to an
+  ed25519-dalek 3.0.0 ↔ rand-core 0.6/0.10 trait mismatch in the current crates.io resolve. The wasm
+  contract itself compiles clean with zero warnings. Revisit when a patched env-host/dalek lands, or pin
+  dalek to a compatible release then run `cargo test`.
 
 ## Phase status
 - Phase 1 (Foundation): ✅ Complete — both projects build, zero TS errors
