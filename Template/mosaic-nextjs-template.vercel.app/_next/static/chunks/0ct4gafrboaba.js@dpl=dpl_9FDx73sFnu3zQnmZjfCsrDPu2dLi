@@ -1,1 +1,0 @@
-(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["object"==typeof document?document.currentScript:void 0,46756,t=>{t.q("/_next/static/media/announcement-icon.2tk9cvk7ixx6d.svg")},86846,t=>{t.q("/_next/static/media/modal-image.1j4o7kzvjs0b9.jpg")}]);
