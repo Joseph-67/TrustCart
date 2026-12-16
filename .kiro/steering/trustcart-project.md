@@ -80,6 +80,18 @@ react-query-devtools, query-core, query-devtools (all 5.108.7).
   contract itself compiles clean with zero warnings. Revisit when a patched env-host/dalek lands, or pin
   dalek to a compatible release then run `cargo test`.
 
+## Stellar Testnet (live config on this machine)
+- stellar CLI v30.1.0 prebuilt binary installed at `%USERPROFILE%\.cargo\bin\stellar.exe`
+  (source build fails on windows-gnu: missing binutils `dlltool.exe`; use release binaries).
+- Network profile `testnet` registered; CLI config at `%USERPROFILE%\.config\stellar\config.toml`.
+- Identities (aliases in `%USERPROFILE%\.config\stellar\identity\`), both friendbot-funded:
+  - `deployer` — contract deploy account
+  - `resolver` — dispute resolution account; secret key written to backend/.env RESOLVER_SECRET_KEY (never commit)
+- Deployed escrow contract (Testnet): **CBMQ7Q5DMUTC2E3QBDO4L3WZ6BM4TWJ2CEJ3NT35QWG53LVJUS3P6H5K**
+  - ID recorded in `contracts/escrow/.stellar/contract-id` + `deployer` alias file
+  - Wired into `backend/.env` (ESCROW_CONTRACT_ID) and `frontend/.env.local` (VITE_ESCROW_CONTRACT_ID)
+  - Escrow creation stamps this contractId until Phase 3 adds per-escrow initialize (factory pattern).
+
 ## Phase status
 - Phase 1 (Foundation): ✅ Complete — both projects build, zero TS errors
 - Phase 2 (Core Escrow): ✅ Code complete — creation form, detail w/ timeline + actions, list w/ filters,

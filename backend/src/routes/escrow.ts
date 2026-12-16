@@ -140,6 +140,9 @@ router.post('/', async (req: AuthRequest, res, next) => {
         amount: data.amount,
         currency: 'XLM',
         status: 'PENDING',
+        // Interim (Phase 3 adds per-escrow contract initialization):
+        // all escrows reference the single deployed contract instance.
+        contractId: process.env.ESCROW_CONTRACT_ID || undefined,
         initiatorId: req.user!.id,
         initiatorRole: deriveInitiatorRole(data.category),
         counterpartyId: counterparty.id,
