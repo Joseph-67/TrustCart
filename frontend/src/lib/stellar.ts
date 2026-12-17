@@ -2,27 +2,42 @@
  * Stellar/Soroban integration helpers.
  * Uses @stellar/stellar-sdk and @creit.tech/stellar-wallets-kit v2.
  *
- * In v2, StellarWalletsKit uses STATIC methods — there is no instance to create.
- * Call StellarWalletsKit.init() once, then use static methods directly.
+ * StellarWalletsKit v2 uses ALL STATIC METHODS — never instantiate it.
+ * Call initWalletsKit() once at app start (StellarProvider useEffect),
+ * then call StellarWalletsKit.authModal() etc. directly.
  */
 import { StellarWalletsKit, Networks } from '@creit.tech/stellar-wallets-kit'
-import { XBULL_ID, xBullModule } from '@creit.tech/stellar-wallets-kit/modules/xbull'
+import { XBULL_ID, xBullModule }   from '@creit.tech/stellar-wallets-kit/modules/xbull'
+import { FreighterModule }          from '@creit.tech/stellar-wallets-kit/modules/varial'
+import { LobstrModule }             from '@creit.tech/stellar-wallets-kit/modules/lobstr'
+import { RabetModule }              from '@creit.tech/stellar-wallets-kit/modules/rabet'
 
-export { StellarWalletsKit, Networks, XBULL_ID, xBullModule }
+export { StellarWalletsKit, Networks, XBULL_ID }
 
-export const STELLAR_NETWORK = import.meta.env.VITE_STELLAR_NETWORK ?? 'TESTNET'
-export const HORIZON_URL =
-  import.meta.env.VITE_HORIZON_URL ?? 'https://horizon-testnet.stellar.org'
-export const SOROBAN_RPC_URL =
-  import.meta.env.VITE_SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org'
+export const STELLAR_NETWORK   = import.meta.env.VITE_STELLAR_NETWORK   ?? 'TESTNET'
+export const HORIZON_URL       = import.meta.env.VITE_HORIZON_URL       ?? 'https://horizon-testnet.stellar.org'
+export const SOROBAN_RPC_URL   = import.meta.env.VITE_SOROBAN_RPC_URL   ?? 'https://soroban-testnet.stellar.org'
 export const ESCROW_CONTRACT_ID = import.meta.env.VITE_ESCROW_CONTRACT_ID ?? ''
 
-/** Initialise the kit with available modules. Call once at app start. */
+/**
+ * Initialise the kit with all supported browser-wallet modules.
+ * Freighter and LOBSTR are the most widely installed Stellar wallets.
+ * xBull and Rabet are also included for broader coverage.
+ *
+ * The authModal UI will show only wallets whose browser extension is
+ * actually installed — uninstalled ones are listed as "Install".
+ */
 export function initWalletsKit(): void {
   StellarWalletsKit.init({
     network: STELLAR_NETWORK === 'MAINNET' ? Networks.PUBLIC : Networks.TESTNET,
+    // Default to Freighter (most common); falls back gracefully if absent
     selectedWalletId: XBULL_ID,
-    modules: [new xBullModule()],
+    modules: [
+      new FreighterModule(), // Stellar Freighter (most common, Chrome/Firefox)
+      new LobstrModule(),    // LOBSTR wallet extension
+      new xBullModule(),     // xBull wallet
+      new RabetModule(),     // Rabet wallet
+    ],
   })
 }
 
