@@ -70,7 +70,7 @@ const schema = z.object({
   description: z.string().max(2000).optional(),
   amount: z.string().regex(/^\d+(\.\d{1,7})?$/, 'Enter a valid XLM amount (e.g. 100 or 100.5)'),
   counterpartyEmail: z.string().email('Enter a valid email'),
-  expiresAt: z.string().optional(),
+  expiresAt: z.string().optional().or(z.literal('')),
   milestones: z.array(milestoneSchema).optional(),
 })
 

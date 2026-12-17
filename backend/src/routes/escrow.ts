@@ -24,14 +24,14 @@ const createEscrowSchema = z.object({
     'FREELANCER',
     'SERVICE_PROVIDER',
   ]),
-  expiresAt: z.string().datetime().optional(),
+  expiresAt: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
   milestones: z
     .array(
       z.object({
         title: z.string().min(1),
         description: z.string().optional(),
         amount: z.string().regex(/^\d+(\.\d{1,7})?$/),
-        dueDate: z.string().datetime().optional(),
+        dueDate: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
       }),
     )
     .optional(),
