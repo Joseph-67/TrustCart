@@ -93,6 +93,7 @@ export default function CreateEscrowPage() {
     watch,
     control,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
@@ -116,8 +117,11 @@ export default function CreateEscrowPage() {
     setStep(2)
   }
 
-  // Step 2 → 3 (validate before preview)
-  const handlePreview = handleSubmit(() => setStep(3))
+  // Step 2 → 3: skip full validation on preview — just advance
+  const handlePreview = (e: React.FormEvent) => {
+    e.preventDefault()
+    setStep(3)
+  }
 
   // Convert datetime-local string ("2024-12-20T10:30") to full ISO 8601
   const toISO = (v?: string) => {
@@ -228,6 +232,8 @@ export default function CreateEscrowPage() {
       {/* ── STEP 2: Details form ── */}
       {step === 2 && catConfig && (
         <form onSubmit={handlePreview}>
+          {/* Hidden field so category is registered in RHF */}
+          <input type="hidden" {...register('category')} />
           <div className="mb-1 flex items-center gap-2">
             <catConfig.icon className={cn('h-5 w-5', catConfig.color)} />
             <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100">
@@ -398,7 +404,7 @@ export default function CreateEscrowPage() {
 
       {/* ── STEP 3: Confirm ── */}
       {step === 3 && catConfig && (
-        <form onSubmit={handleSubmit(onSubmit)}>
+        <form onSubmit={(e) => { e.preventDefault(); void onSubmit(getValues()) }}>
           <h1 className="mb-1 text-2xl font-bold text-gray-800 dark:text-gray-100">
             Review & Create
           </h1>
