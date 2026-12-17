@@ -11,7 +11,6 @@ import {
   initWalletsKit,
   isValidPublicKey,
 } from '@/lib/stellar'
-
 interface StellarContextValue {
   publicKey: string | null
   isConnecting: boolean
@@ -42,6 +41,9 @@ export function StellarProvider({ children }: { children: ReactNode }) {
       if (!isValidPublicKey(address)) {
         throw new Error('Invalid Stellar public key returned by wallet')
       }
+      // The kit already persisted @StellarWalletsKit/selectedModuleId.
+      // Re-init so signTransaction uses the correct module going forward.
+      initWalletsKit()
       setPublicKey(address)
       localStorage.setItem('tc_stellar_pk', address)
       return address

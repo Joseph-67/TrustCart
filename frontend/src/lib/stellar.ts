@@ -28,15 +28,18 @@ export const ESCROW_CONTRACT_ID = import.meta.env.VITE_ESCROW_CONTRACT_ID ?? ''
  * actually installed — uninstalled ones are listed as "Install".
  */
 export function initWalletsKit(): void {
+  // Restore whichever wallet the user last connected with (persisted by the kit)
+  const savedWalletId =
+    localStorage.getItem('@StellarWalletsKit/selectedModuleId') ?? XBULL_ID
+
   StellarWalletsKit.init({
     network: STELLAR_NETWORK === 'MAINNET' ? Networks.PUBLIC : Networks.TESTNET,
-    // Default to Freighter (most common); falls back gracefully if absent
-    selectedWalletId: XBULL_ID,
+    selectedWalletId: savedWalletId,
     modules: [
-      new FreighterModule(), // Stellar Freighter (most common, Chrome/Firefox)
-      new LobstrModule(),    // LOBSTR wallet extension
-      new xBullModule(),     // xBull wallet
-      new RabetModule(),     // Rabet wallet
+      new FreighterModule(), // Varial/Freighter — most common
+      new LobstrModule(),    // LOBSTR extension
+      new xBullModule(),     // xBull
+      new RabetModule(),     // Rabet
     ],
   })
 }
