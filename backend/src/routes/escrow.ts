@@ -11,9 +11,20 @@ const router = Router()
 router.use(authenticate)
 
 // ── Schemas ────────────────────────────────────────────────────────────────
-// Helper: accept empty string or undefined, coerce to undefined; otherwise validate as ISO datetime
+// Accept empty string, undefined, or any date-like string.
+// datetime-local inputs produce "2024-12-20T10:30" (no seconds/timezone).
+// We coerce to full ISO 8601 so Zod's .datetime() is satisfied.
 const optionalDatetime = z.preprocess(
-  (v) => (v === '' || v === null || v === undefined ? undefined : v),
+  (v) => {
+    if (v === '' || v === null || v === undefined) return undefined
+    if (typeof v !== 'string') return v
+    // Already full ISO
+    if (v.includes('Z') || /[+-]\d{2}:\d{2}$/.test(v)) return v
+    // datetime-local format: "2024-12-20T10:30" or "2024-12-20T10:30:00"
+    // Append seconds if missing, then append Z
+    const withSeconds = v.length === 16 ? v + ':00' : v
+    return withSeconds + '.000Z'
+  },
   z.string().datetime().optional(),
 )
 
