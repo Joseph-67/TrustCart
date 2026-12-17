@@ -11,6 +11,12 @@ const router = Router()
 router.use(authenticate)
 
 // ── Schemas ────────────────────────────────────────────────────────────────
+// Helper: accept empty string or undefined, coerce to undefined; otherwise validate as ISO datetime
+const optionalDatetime = z.preprocess(
+  (v) => (v === '' || v === null || v === undefined ? undefined : v),
+  z.string().datetime().optional(),
+)
+
 const createEscrowSchema = z.object({
   category: z.enum(['MARKETPLACE', 'FREELANCE', 'SERVICE']),
   title: z.string().min(3).max(200),
@@ -24,14 +30,14 @@ const createEscrowSchema = z.object({
     'FREELANCER',
     'SERVICE_PROVIDER',
   ]),
-  expiresAt: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+  expiresAt: optionalDatetime,
   milestones: z
     .array(
       z.object({
         title: z.string().min(1),
         description: z.string().optional(),
         amount: z.string().regex(/^\d+(\.\d{1,7})?$/),
-        dueDate: z.string().datetime().optional().or(z.literal('')).transform(v => v === '' ? undefined : v),
+        dueDate: optionalDatetime,
       }),
     )
     .optional(),
