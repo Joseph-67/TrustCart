@@ -6,6 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_HORIZON_URL: string
   readonly VITE_SOROBAN_RPC_URL: string
   readonly VITE_ESCROW_CONTRACT_ID: string
+  readonly VITE_RESOLVER_PUBLIC_KEY: string
 }
 
 interface ImportMeta {

@@ -71,8 +71,16 @@ export default function EscrowDetailPage() {
     }
   }
 
+  const RESOLVER_KEY = import.meta.env.VITE_RESOLVER_PUBLIC_KEY ?? 'GCWXPCK7JPAIPBQQHDYLSYSF27UIJQNJCNC6W2CEN4PUNUAK7JBZ7W3R'
+
   const onFund = () =>
-    handle('FUND', () => fundEscrow({ contractId: escrow.contractId!, buyerPublicKey: myKey }), 'FUNDED')
+    handle('FUND', () => fundEscrow({
+      contractId: escrow.contractId!,
+      buyerPublicKey: myKey,
+      sellerPublicKey: escrow.counterparty.stellarPublicKey ?? escrow.counterparty.userId,
+      resolverPublicKey: RESOLVER_KEY,
+      amount: escrow.amount,
+    }), 'FUNDED')
 
   const onRelease = () =>
     handle('RELEASE', () => releaseEscrow({ contractId: escrow.contractId!, buyerPublicKey: myKey }), 'RELEASED')

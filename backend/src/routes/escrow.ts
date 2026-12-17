@@ -4,6 +4,7 @@ import { v4 as uuid } from 'uuid'
 import prisma from '../lib/prisma'
 import { authenticate, type AuthRequest } from '../middleware/authenticate'
 import { AppError } from '../middleware/errorHandler'
+import { deployEscrowContract } from '../lib/soroban'
 
 const router = Router()
 
@@ -151,6 +152,9 @@ router.post('/', async (req: AuthRequest, res, next) => {
       throw new AppError(400, 'You cannot create an escrow with yourself.', 'SELF_ESCROW')
     }
 
+    // Deploy a fresh contract instance for this escrow
+    const contractId = await deployEscrowContract()
+
     const escrow = await prisma.escrow.create({
       data: {
         id: uuid(),
@@ -160,9 +164,8 @@ router.post('/', async (req: AuthRequest, res, next) => {
         amount: data.amount,
         currency: 'XLM',
         status: 'PENDING',
-        // Interim (Phase 3 adds per-escrow contract initialization):
-        // all escrows reference the single deployed contract instance.
-        contractId: process.env.ESCROW_CONTRACT_ID || undefined,
+        // Each escrow gets its own deployed contract instance
+        contractId: contractId || undefined,
         initiatorId: req.user!.id,
         initiatorRole: deriveInitiatorRole(data.category),
         counterpartyId: counterparty.id,

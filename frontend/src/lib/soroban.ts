@@ -83,12 +83,39 @@ async function invokeContract(params: {
 export async function fundEscrow(params: {
   contractId: string
   buyerPublicKey: string
+  sellerPublicKey: string
+  resolverPublicKey: string
+  amount: string  // XLM as decimal string e.g. "5"
 }): Promise<string> {
+  const { contractId, buyerPublicKey, sellerPublicKey, resolverPublicKey, amount } = params
+
+  // Convert XLM to stroops (1 XLM = 10,000,000 stroops)
+  const stroops = BigInt(Math.round(parseFloat(amount) * 10_000_000))
+
+  // Native XLM token contract on Testnet
+  const NATIVE_TOKEN = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC'
+
+  // Step 1: initialize the contract with this escrow's parties
+  await invokeContract({
+    contractId,
+    method: 'initialize',
+    args: [
+      new Address(buyerPublicKey).toScVal(),
+      new Address(sellerPublicKey).toScVal(),
+      new Address(resolverPublicKey).toScVal(),
+      new Address(NATIVE_TOKEN).toScVal(),
+      xdr.ScVal.scvI128(new xdr.Int128Parts({ hi: xdr.Int64.fromString('0'), lo: xdr.Uint64.fromString(stroops.toString()) })),
+      nativeToScVal('TrustCart Escrow', { type: 'string' }),
+    ],
+    callerPublicKey: buyerPublicKey,
+  })
+
+  // Step 2: fund (transfer XLM from buyer to contract)
   return invokeContract({
-    contractId: params.contractId,
+    contractId,
     method: 'fund',
-    args: [new Address(params.buyerPublicKey).toScVal()],
-    callerPublicKey: params.buyerPublicKey,
+    args: [new Address(buyerPublicKey).toScVal()],
+    callerPublicKey: buyerPublicKey,
   })
 }
 
