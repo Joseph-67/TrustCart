@@ -73,14 +73,22 @@ export default function EscrowDetailPage() {
 
   const RESOLVER_KEY = import.meta.env.VITE_RESOLVER_PUBLIC_KEY ?? 'GCWXPCK7JPAIPBQQHDYLSYSF27UIJQNJCNC6W2CEN4PUNUAK7JBZ7W3R'
 
-  const onFund = () =>
+  const onFund = () => {
+    const sellerKey = escrow.counterparty.stellarPublicKey
+    if (!sellerKey || !/^G[A-Z2-7]{55}$/.test(sellerKey)) {
+      toast.error('Counterparty has no Stellar wallet linked', {
+        description: `Ask ${escrow.counterparty.fullName} to connect their wallet in Settings → Wallet first.`,
+      })
+      return
+    }
     handle('FUND', () => fundEscrow({
       contractId: escrow.contractId!,
       buyerPublicKey: myKey,
-      sellerPublicKey: escrow.counterparty.stellarPublicKey ?? escrow.counterparty.userId,
+      sellerPublicKey: sellerKey,
       resolverPublicKey: RESOLVER_KEY,
       amount: escrow.amount,
     }), 'FUNDED')
+  }
 
   const onRelease = () =>
     handle('RELEASE', () => releaseEscrow({ contractId: escrow.contractId!, buyerPublicKey: myKey }), 'RELEASED')

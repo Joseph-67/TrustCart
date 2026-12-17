@@ -22,7 +22,8 @@ async function main() {
       fullName: 'Alice Buyer',
       email: 'alice@trustcart.dev',
       passwordHash: password,
-      stellarPublicKey: 'GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN',
+      // Real funded Testnet account (resolver identity)
+      stellarPublicKey: 'GCWXPCK7JPAIPBQQHDYLSYSF27UIJQNJCNC6W2CEN4PUNUAK7JBZ7W3R',
       roles: { create: [{ role: 'BUYER' }, { role: 'CLIENT' }] },
     },
   })
@@ -35,7 +36,8 @@ async function main() {
       fullName: 'Bob Seller',
       email: 'bob@trustcart.dev',
       passwordHash: password,
-      stellarPublicKey: 'GCEZWKCA5VLDNRLN3RPRJMRZOX3Z6G5CHCGZAIY34MPZCLMR9BPZAIP',
+      // Real funded Testnet account (deployer identity)
+      stellarPublicKey: 'GADC4CPIJWXNXYKWCNSVDHIDYV5GCKMRTW75S4NSGAKGWGQVYCCL2NWS',
       roles: { create: [{ role: 'SELLER' }, { role: 'FREELANCER' }] },
     },
   })
