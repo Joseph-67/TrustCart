@@ -27,7 +27,8 @@ const signInSchema = z.object({
 // ── POST /api/auth/signup ──────────────────────────────────────────────────
 router.post('/signup', async (req, res, next) => {
   try {
-    const { fullName, email, password } = signUpSchema.parse(req.body)
+    const { fullName, email: rawEmail, password } = signUpSchema.parse(req.body)
+    const email = rawEmail.trim().toLowerCase()
 
     const existing = await prisma.user.findUnique({ where: { email } })
     if (existing) throw new AppError(409, 'Email already registered', 'EMAIL_TAKEN')
@@ -62,7 +63,8 @@ router.post('/signup', async (req, res, next) => {
 // ── POST /api/auth/signin ──────────────────────────────────────────────────
 router.post('/signin', async (req, res, next) => {
   try {
-    const { email, password } = signInSchema.parse(req.body)
+    const { email: rawEmail, password } = signInSchema.parse(req.body)
+    const email = rawEmail.trim().toLowerCase()
 
     const user = await prisma.user.findUnique({
       where: { email },

@@ -137,12 +137,15 @@ router.post('/', async (req: AuthRequest, res, next) => {
   try {
     const data = createEscrowSchema.parse(req.body)
 
+    // Trim whitespace that browsers sometimes add
+    const counterpartyEmail = data.counterpartyEmail.trim().toLowerCase()
+
     const counterparty = await prisma.user.findUnique({
-      where: { email: data.counterpartyEmail },
+      where: { email: counterpartyEmail },
       select: { id: true, fullName: true, email: true, stellarPublicKey: true },
     })
     if (!counterparty) {
-      throw new AppError(404, 'Counterparty user not found. They must register first.', 'USER_NOT_FOUND')
+      throw new AppError(404, `No TrustCart account found for "${counterpartyEmail}". They must register first.`, 'USER_NOT_FOUND')
     }
     if (counterparty.id === req.user!.id) {
       throw new AppError(400, 'You cannot create an escrow with yourself.', 'SELF_ESCROW')

@@ -137,6 +137,7 @@ export default function CreateEscrowPage() {
       const catCfg = CATEGORIES.find((c) => c.id === data.category)!
       const escrow = await createEscrow({
         ...data,
+        counterpartyEmail: data.counterpartyEmail.trim().toLowerCase(),
         expiresAt: toISO(data.expiresAt),
         counterpartyRole: catCfg.counterpartyRole as any,
         milestones: data.milestones?.length
@@ -144,10 +145,11 @@ export default function CreateEscrowPage() {
           : undefined,
       })
       navigate(`/escrow/${escrow.id}`)
-    } catch (err) {
-      toast.error('Could not create escrow', {
-        description: err instanceof Error ? err.message : 'Unknown error',
-      })
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message
+        : (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+        ?? 'Unknown error'
+      toast.error('Could not create escrow', { description: msg })
     }
   }
 
