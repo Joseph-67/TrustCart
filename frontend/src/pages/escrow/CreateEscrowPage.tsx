@@ -119,14 +119,25 @@ export default function CreateEscrowPage() {
   // Step 2 → 3 (validate before preview)
   const handlePreview = handleSubmit(() => setStep(3))
 
+  // Convert datetime-local string ("2024-12-20T10:30") to full ISO 8601
+  const toISO = (v?: string) => {
+    if (!v) return undefined
+    if (v.includes('Z') || /[+-]\d{2}:\d{2}$/.test(v)) return v
+    const withSeconds = v.length === 16 ? v + ':00' : v
+    return withSeconds + '.000Z'
+  }
+
   // Final submit
   const onSubmit = async (data: FormData) => {
     try {
       const catCfg = CATEGORIES.find((c) => c.id === data.category)!
       const escrow = await createEscrow({
         ...data,
+        expiresAt: toISO(data.expiresAt),
         counterpartyRole: catCfg.counterpartyRole as any,
-        milestones: data.milestones?.length ? data.milestones : undefined,
+        milestones: data.milestones?.length
+          ? data.milestones.map((m) => ({ ...m, dueDate: toISO(m.dueDate) }))
+          : undefined,
       })
       navigate(`/escrow/${escrow.id}`)
     } catch (err) {
