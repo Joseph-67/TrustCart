@@ -1,5 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
+import path from 'path'
+import fs from 'fs'
 import {
   Horizon,
   Networks,
@@ -23,6 +25,26 @@ const horizon = new Horizon.Server(
 
 // All stellar routes require authentication
 router.use(authenticate)
+
+// ── GET /api/stellar/wasm ─────────────────────────────────────────────────
+// Serves the compiled escrow contract wasm for client-side upload+deploy.
+router.get('/wasm', (_req, res, next) => {
+  try {
+    const wasmPath = path.resolve(
+      __dirname,
+      '../../../contracts/target/wasm32-unknown-unknown/release/trustcart_escrow.wasm',
+    )
+    if (!fs.existsSync(wasmPath)) {
+      throw new AppError(404, 'Contract wasm not built. Run: cargo build --target wasm32-unknown-unknown --release', 'WASM_NOT_FOUND')
+    }
+    const wasm = fs.readFileSync(wasmPath)
+    res.set('Content-Type', 'application/wasm')
+    res.set('Cache-Control', 'public, max-age=3600')
+    res.send(wasm)
+  } catch (err) {
+    next(err)
+  }
+})
 
 // ── GET /api/stellar/account/:publicKey ───────────────────────────────────
 router.get('/account/:publicKey', async (req: AuthRequest, res, next) => {

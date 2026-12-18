@@ -4,7 +4,6 @@ import { v4 as uuid } from 'uuid'
 import prisma from '../lib/prisma'
 import { authenticate, type AuthRequest } from '../middleware/authenticate'
 import { AppError } from '../middleware/errorHandler'
-import { deployEscrowContract } from '../lib/soroban'
 
 const router = Router()
 
@@ -152,9 +151,7 @@ router.post('/', async (req: AuthRequest, res, next) => {
       throw new AppError(400, 'You cannot create an escrow with yourself.', 'SELF_ESCROW')
     }
 
-    // Deploy a fresh contract instance for this escrow
-    const contractId = await deployEscrowContract()
-
+    // contractId is null until the buyer deploys + initializes + funds on-chain
     const escrow = await prisma.escrow.create({
       data: {
         id: uuid(),
@@ -164,8 +161,7 @@ router.post('/', async (req: AuthRequest, res, next) => {
         amount: data.amount,
         currency: 'XLM',
         status: 'PENDING',
-        // Each escrow gets its own deployed contract instance
-        contractId: contractId || undefined,
+        contractId: undefined,
         initiatorId: req.user!.id,
         initiatorRole: deriveInitiatorRole(data.category),
         counterpartyId: counterparty.id,
@@ -223,6 +219,50 @@ router.get('/:id', async (req: AuthRequest, res, next) => {
     }
 
     res.json({ escrow: serializeEscrow(escrow) })
+  } catch (err) {
+    next(err)
+  }
+})
+
+// ── PATCH /api/escrow/:id/contract ── stamp the deployed contract ID ──────
+router.patch('/:id/contract', async (req: AuthRequest, res, next) => {
+  try {
+    const { contractId } = z.object({
+      contractId: z.string().regex(/^C[A-Z2-7]{55}$/, 'Invalid Soroban contract ID'),
+    }).parse(req.body)
+
+    const escrow = await prisma.escrow.findUniqueOrThrow({
+      where: { id: req.params.id },
+    })
+
+    if (escrow.initiatorId !== req.user!.id) {
+      throw new AppError(403, 'Only the escrow initiator can set the contract ID', 'AUTH_FORBIDDEN')
+    }
+    if (escrow.contractId) {
+      throw new AppError(409, 'Contract ID already set', 'ALREADY_SET')
+    }
+
+    const updated = await prisma.escrow.update({
+      where: { id: req.params.id },
+      data: {
+        contractId,
+        events: {
+          create: {
+            id: uuid(),
+            actorId: req.user!.id,
+            type: 'CONTRACT_DEPLOYED',
+            metadata: JSON.stringify({ contractId }),
+          },
+        },
+      },
+      include: {
+        ...PARTY_INCLUDE,
+        milestones: true,
+        events: { orderBy: { createdAt: 'desc' }, take: 20 },
+      },
+    })
+
+    res.json({ escrow: serializeEscrow(updated) })
   } catch (err) {
     next(err)
   }

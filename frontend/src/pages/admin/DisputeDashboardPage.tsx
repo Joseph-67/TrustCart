@@ -10,13 +10,16 @@ import { cn, formatRelativeTime, formatXLM } from '@/lib/utils'
 import type { Escrow } from '@/types/escrow'
 
 export default function DisputeDashboardPage() {
-  const { user } = useAuth()
+  const { user }     = useAuth()
   const { publicKey } = useStellar()
-  const qc = useQueryClient()
+  const qc           = useQueryClient()
   const [actionId, setActionId] = useState<string | null>(null)
 
-  // Only ADMINs should reach this page (ProtectedRoute enforces it)
   const isAdmin = user?.roles.includes('ADMIN')
+
+  // The contract's stored resolver key — must match the wallet currently connected
+  const EXPECTED_RESOLVER = import.meta.env.VITE_RESOLVER_PUBLIC_KEY ?? ''
+  const resolverMismatch  = publicKey && EXPECTED_RESOLVER && publicKey !== EXPECTED_RESOLVER
 
   const { data: disputed = [], isLoading } = useQuery({
     queryKey: ['admin', 'disputes'],
@@ -85,6 +88,14 @@ export default function DisputeDashboardPage() {
         </div>
       )}
 
+      {resolverMismatch && (
+        <div className="mb-5 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400">
+          ⚠️ Wrong wallet connected. Resolution requires the designated resolver wallet
+          <span className="ml-1 font-mono text-xs">({EXPECTED_RESOLVER.slice(0, 10)}…)</span>.
+          Please switch to that wallet in the Wallets Kit.
+        </div>
+      )}
+
       {isLoading ? (
         <SkeletonCards />
       ) : disputed.length === 0 ? (
@@ -100,6 +111,7 @@ export default function DisputeDashboardPage() {
               key={escrow.id}
               escrow={escrow}
               isActioning={actionId === escrow.id}
+              resolverBlocked={!publicKey || !!resolverMismatch}
               onResolve={(decision) => {
                 setActionId(escrow.id)
                 resolve.mutate({ escrowId: escrow.id, decision })
@@ -116,10 +128,12 @@ export default function DisputeDashboardPage() {
 function DisputeCard({
   escrow,
   isActioning,
+  resolverBlocked,
   onResolve,
 }: {
   escrow: Escrow
   isActioning: boolean
+  resolverBlocked: boolean
   onResolve: (d: 'RELEASE' | 'REFUND') => void
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -141,7 +155,7 @@ function DisputeCard({
         <div className="flex gap-2 sm:shrink-0">
           <button
             onClick={() => onResolve('RELEASE')}
-            disabled={isActioning}
+            disabled={isActioning || resolverBlocked}
             className="btn bg-emerald-500 text-white hover:bg-emerald-600 disabled:opacity-60 text-xs py-1.5 px-3"
           >
             {isActioning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
@@ -149,7 +163,7 @@ function DisputeCard({
           </button>
           <button
             onClick={() => onResolve('REFUND')}
-            disabled={isActioning}
+            disabled={isActioning || resolverBlocked}
             className="btn bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-60 text-xs py-1.5 px-3"
           >
             {isActioning ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}

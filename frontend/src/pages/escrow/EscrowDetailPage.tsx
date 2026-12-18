@@ -10,6 +10,7 @@ import { useStellar } from '@/contexts/StellarContext'
 import { useAuth } from '@/contexts/AuthContext'
 import { fundEscrow, releaseEscrow, cancelEscrow } from '@/lib/soroban'
 import { cn, formatRelativeTime, getStatusClass, shortenAddress, formatXLM } from '@/lib/utils'
+import api from '@/lib/api'
 import DisputeModal from '@/components/escrow/DisputeModal'
 import { EscrowEvent, Milestone } from '@/types/escrow'
 
@@ -51,8 +52,8 @@ export default function EscrowDetailPage() {
       toast.error('Connect your Stellar wallet first')
       return
     }
-    if (!escrow.contractId) {
-      toast.error('Contract not yet deployed on-chain')
+    if (!escrow.contractId && action !== 'CANCEL') {
+      toast.error('Fund the escrow first to initialize the contract')
       return
     }
     setActionLoading(action)
@@ -81,13 +82,27 @@ export default function EscrowDetailPage() {
       })
       return
     }
-    handle('FUND', () => fundEscrow({
-      contractId: escrow.contractId!,
+    if (!myKey) { toast.error('Connect your Stellar wallet first'); return }
+
+    setActionLoading('FUND')
+    fundEscrow({
+      escrowDbId: escrow.id,
       buyerPublicKey: myKey,
       sellerPublicKey: sellerKey,
       resolverPublicKey: RESOLVER_KEY,
       amount: escrow.amount,
-    }), 'FUNDED')
+    })
+      .then(async ({ contractId, txHash }) => {
+        // 1. Stamp the new contract ID on the DB record
+        await api.patch(`/escrow/${escrow.id}/contract`, { contractId })
+        // 2. Mark status as FUNDED with the tx hash
+        await updateStatus({ status: 'FUNDED', txHash })
+        toast.success('Escrow funded', { description: `Contract: ${contractId.slice(0, 12)}…` })
+      })
+      .catch((err: Error) => {
+        toast.error('Fund failed', { description: err.message })
+      })
+      .finally(() => setActionLoading(null))
   }
 
   const onRelease = () =>
