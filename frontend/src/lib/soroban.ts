@@ -125,8 +125,8 @@ async function deployContract(
       .addOperation(
         Operation.createCustomContract({
           address: new Address(callerPublicKey),
-          wasmHash: Buffer.from(wasmHash),
-          salt: Buffer.from(salt),
+          wasmHash: wasmHash,
+          salt: salt,
         }),
       )
       .setTimeout(300)
