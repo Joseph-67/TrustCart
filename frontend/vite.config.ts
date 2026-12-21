@@ -4,17 +4,14 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
-  optimizeDeps: {
-    // Don't let Vite pre-bundle the stellar SDK into its own CJS transform — use the ESM source directly
-    exclude: ['@stellar/stellar-sdk'],
-  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-      // Force Vite to use the CJS/ESM lib entry instead of the browser UMD bundle.
-      // The UMD bundle wraps exports differently, breaking named imports like Address.
-      '@stellar/stellar-sdk': path.resolve(__dirname, './node_modules/@stellar/stellar-sdk/lib/index.js'),
     },
+    // Prefer the 'default' export condition (lib/index.js) over 'browser' (UMD bundle)
+    // This ensures named exports like Address, Contract etc. work correctly
+    conditions: ['default', 'module', 'import'],
+    mainFields: ['module', 'main'],
   },
   server: {
     port: 5173,
