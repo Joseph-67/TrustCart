@@ -37,12 +37,15 @@ export default function Sidebar({ open, expanded, onClose, onToggleExpanded }: S
   const visibleItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin)
 
   return (
-    <div className={cn(
-      'no-scrollbar absolute left-0 top-0 z-40 flex h-[100dvh] shrink-0 flex-col overflow-y-scroll bg-white p-4 shadow-sm transition-all duration-200 ease-in-out dark:bg-gray-800',
-      open ? 'translate-x-0' : '-translate-x-64',
-      'lg:static lg:left-auto lg:top-auto lg:translate-x-0 lg:overflow-y-auto',
-      expanded ? 'w-64' : 'w-20',
-    )}>
+    <div
+      className={cn(
+        'no-scrollbar absolute left-0 top-0 z-40 flex h-[100dvh] shrink-0 flex-col overflow-y-scroll bg-white p-4 shadow-sm transition-all duration-200 ease-in-out dark:bg-gray-800',
+        // Mobile: visible when open, hidden off-screen otherwise
+        open ? 'translate-x-0' : '-translate-x-full',
+        // Desktop: always visible, width toggles
+        'lg:static lg:left-auto lg:top-auto lg:translate-x-0 lg:overflow-y-auto',
+        expanded ? 'w-64' : 'lg:w-20 w-64',
+      )}>
       {/* Top — logo + mobile close */}
       <div className="mb-10 flex items-center justify-between pr-3 sm:px-2">
         <button className="text-gray-500 hover:text-gray-400 lg:hidden" onClick={onClose} aria-label="Close sidebar">

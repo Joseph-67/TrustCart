@@ -114,6 +114,26 @@ router.post('/reset-password', async (req, res, next) => {
   }
 })
 
+// ── POST /api/auth/change-password (authenticated) ────────────────────────
+router.post('/change-password', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { currentPassword, newPassword } = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(8).regex(/[A-Z]/).regex(/[0-9]/),
+    }).parse(req.body)
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.id } })
+    const valid = await bcrypt.compare(currentPassword, user.passwordHash)
+    if (!valid) throw new AppError(401, 'Current password is incorrect', 'WRONG_PASSWORD')
+
+    const newHash = await bcrypt.hash(newPassword, 12)
+    await prisma.user.update({ where: { id: req.user!.id }, data: { passwordHash: newHash } })
+    res.json({ message: 'Password updated successfully' })
+  } catch (err) {
+    next(err)
+  }
+})
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 function sanitizeUser(user: any) {
   return {

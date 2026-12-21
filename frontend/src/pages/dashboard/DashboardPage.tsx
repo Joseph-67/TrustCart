@@ -1,5 +1,9 @@
 import { Link } from 'react-router-dom'
 import { Plus, ShieldCheck, TrendingUp, Clock, ArrowLeftRight, ChevronRight } from 'lucide-react'
+import {
+  AreaChart, Area, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
+} from 'recharts'
 import { useEscrows } from '@/hooks/useEscrows'
 import { useTransactions, useStellarAccount } from '@/hooks/useTransactions'
 import { useStellar } from '@/contexts/StellarContext'
@@ -8,29 +12,65 @@ import { cn, formatRelativeTime, getStatusClass, formatXLM } from '@/lib/utils'
 import WalletConnectButton from '@/components/stellar/WalletConnectButton'
 import type { Escrow } from '@/types/escrow'
 
+// ── Chart helpers ─────────────────────────────────────────────────────────────
+
+function buildTrendData(escrows: Escrow[]) {
+  // Group by day over the last 7 days
+  const days: Record<string, { created: number; funded: number }> = {}
+  const today = new Date()
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(today)
+    d.setDate(d.getDate() - i)
+    const key = d.toLocaleDateString('en-US', { weekday: 'short' })
+    days[key] = { created: 0, funded: 0 }
+  }
+  escrows.forEach((e) => {
+    const day = new Date(e.createdAt).toLocaleDateString('en-US', { weekday: 'short' })
+    if (days[day]) days[day].created++
+    if (e.status === 'FUNDED' || e.status === 'RELEASED' || e.status === 'COMPLETED') {
+      if (days[day]) days[day].funded++
+    }
+  })
+  return Object.entries(days).map(([day, v]) => ({ day, ...v }))
+}
+
+function buildCategoryData(escrows: Escrow[]) {
+  const counts: Record<string, number> = { MARKETPLACE: 0, FREELANCE: 0, SERVICE: 0 }
+  escrows.forEach((e) => { if (counts[e.category] !== undefined) counts[e.category]++ })
+  return [
+    { name: 'Marketplace', value: counts.MARKETPLACE, color: '#8b5cf6' },
+    { name: 'Freelance',   value: counts.FREELANCE,   color: '#3b82f6' },
+    { name: 'Service',     value: counts.SERVICE,     color: '#10b981' },
+  ].filter((d) => d.value > 0)
+}
+
 export default function DashboardPage() {
-  const { user }     = useAuth()
+  const { user }   = useAuth()
   const { publicKey, isConnected } = useStellar()
 
   const { data: escrows = [], isLoading: escrowsLoading } = useEscrows()
   const { data: txData } = useTransactions(1, 5)
   const { data: account } = useStellarAccount(publicKey)
 
-  const active    = escrows.filter((e: Escrow) => ['FUNDED', 'IN_PROGRESS', 'PENDING'].includes(e.status))
-  const released  = escrows.filter((e: Escrow) => ['RELEASED', 'COMPLETED'].includes(e.status))
-  const disputed  = escrows.filter((e: Escrow) => e.status === 'DISPUTED')
-  const totalXLM  = escrows.reduce((sum: number, e: Escrow) => sum + parseFloat(e.amount || '0'), 0)
+  const active   = escrows.filter((e: Escrow) => ['FUNDED', 'IN_PROGRESS', 'PENDING'].includes(e.status))
+  const released = escrows.filter((e: Escrow) => ['RELEASED', 'COMPLETED'].includes(e.status))
+  const disputed = escrows.filter((e: Escrow) => e.status === 'DISPUTED')
+  const totalXLM = escrows.reduce((sum: number, e: Escrow) => sum + parseFloat(e.amount || '0'), 0)
+
+  const trendData    = buildTrendData(escrows)
+  const categoryData = buildCategoryData(escrows)
+  const hasChartData = escrows.length > 0
 
   const stats = [
-    { label: 'Active Escrows',   value: String(active.length),          icon: ShieldCheck,    color: 'text-violet-500', bg: 'bg-violet-100 dark:bg-violet-900/30' },
-    { label: 'Total Transacted', value: `${totalXLM.toFixed(2)} XLM`,   icon: TrendingUp,     color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
-    { label: 'Open Disputes',    value: String(disputed.length),         icon: Clock,          color: 'text-amber-500',  bg: 'bg-amber-100 dark:bg-amber-900/30' },
-    { label: 'Completed',        value: String(released.length),         icon: ArrowLeftRight, color: 'text-blue-500',   bg: 'bg-blue-100 dark:bg-blue-900/30' },
+    { label: 'Active Escrows',   value: String(active.length),        icon: ShieldCheck,    color: 'text-violet-500', bg: 'bg-violet-100 dark:bg-violet-900/30' },
+    { label: 'Total Transacted', value: `${totalXLM.toFixed(2)} XLM`, icon: TrendingUp,     color: 'text-emerald-500', bg: 'bg-emerald-100 dark:bg-emerald-900/30' },
+    { label: 'Open Disputes',    value: String(disputed.length),      icon: Clock,          color: 'text-amber-500',  bg: 'bg-amber-100 dark:bg-amber-900/30' },
+    { label: 'Completed',        value: String(released.length),      icon: ArrowLeftRight, color: 'text-blue-500',   bg: 'bg-blue-100 dark:bg-blue-900/30' },
   ]
 
   return (
     <div>
-      {/* Header */}
+      {/* Page header */}
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-2xl font-bold text-gray-800 dark:text-gray-100">
@@ -38,7 +78,7 @@ export default function DashboardPage() {
           </h1>
           <p className="mt-1 text-sm text-gray-500">Here's what's happening with your escrows.</p>
         </div>
-        <Link to="/escrow/new" className="btn bg-violet-500 text-white hover:bg-violet-600 self-start sm:self-auto">
+        <Link to="/escrow/new" className="btn self-start bg-violet-500 text-white hover:bg-violet-600 sm:self-auto">
           <Plus className="mr-2 h-4 w-4" /> New Escrow
         </Link>
       </div>
@@ -76,8 +116,7 @@ export default function DashboardPage() {
           <div className="ml-auto">
             <a
               href={`https://stellar.expert/explorer/testnet/account/${publicKey}`}
-              target="_blank"
-              rel="noopener noreferrer"
+              target="_blank" rel="noopener noreferrer"
               className="text-xs text-violet-500 hover:text-violet-600"
             >
               View on Explorer →
@@ -101,6 +140,82 @@ export default function DashboardPage() {
         ))}
       </div>
 
+      {/* Charts row */}
+      {hasChartData && (
+        <div className="mb-8 grid gap-6 lg:grid-cols-3">
+          {/* Escrow trend — 7-day area chart */}
+          <div className="card lg:col-span-2">
+            <h2 className="mb-4 text-base font-semibold text-gray-800 dark:text-gray-100">
+              Activity (Last 7 Days)
+            </h2>
+            <ResponsiveContainer width="100%" height={200}>
+              <AreaChart data={trendData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="gCreated" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor="#8b5cf6" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="gFunded" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor="#10b981" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#10b981" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
+                <XAxis dataKey="day" tick={{ fontSize: 11 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                <Tooltip
+                  contentStyle={{ borderRadius: 8, fontSize: 12 }}
+                  labelStyle={{ fontWeight: 600 }}
+                />
+                <Legend iconType="circle" iconSize={8} />
+                <Area type="monotone" dataKey="created" name="Created" stroke="#8b5cf6" fill="url(#gCreated)" strokeWidth={2} dot={false} />
+                <Area type="monotone" dataKey="funded"  name="Funded"  stroke="#10b981" fill="url(#gFunded)"  strokeWidth={2} dot={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+
+          {/* Category donut */}
+          <div className="card flex flex-col">
+            <h2 className="mb-4 text-base font-semibold text-gray-800 dark:text-gray-100">
+              By Category
+            </h2>
+            {categoryData.length > 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center">
+                <ResponsiveContainer width="100%" height={160}>
+                  <PieChart>
+                    <Pie
+                      data={categoryData}
+                      cx="50%" cy="50%"
+                      innerRadius={45} outerRadius={70}
+                      paddingAngle={3}
+                      dataKey="value"
+                    >
+                      {categoryData.map((entry) => (
+                        <Cell key={entry.name} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={{ borderRadius: 8, fontSize: 12 }} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="mt-2 flex flex-wrap justify-center gap-3">
+                  {categoryData.map((d) => (
+                    <div key={d.name} className="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-400">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: d.color }} />
+                      {d.name} ({d.value})
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-1 items-center justify-center text-sm text-gray-400">
+                No data yet
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Bottom two-col: recent escrows + recent txs */}
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Recent escrows */}
         <div className="card">
@@ -130,14 +245,14 @@ export default function DashboardPage() {
               </Link>
             </div>
           ) : (
-            <div className="space-y-2">
-              {escrows.slice(0, 5).map((escrow) => (
+            <div className="space-y-1">
+              {escrows.slice(0, 5).map((escrow: Escrow) => (
                 <Link
                   key={escrow.id}
                   to={`/escrow/${escrow.id}`}
                   className="flex items-center justify-between rounded-lg p-2.5 transition hover:bg-gray-50 dark:hover:bg-gray-700/40"
                 >
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">{escrow.title}</p>
                     <p className="text-xs text-gray-400">{formatRelativeTime(escrow.createdAt)}</p>
                   </div>
@@ -168,7 +283,7 @@ export default function DashboardPage() {
             <div className="space-y-2">
               {txData.transactions.map((tx) => (
                 <div key={tx.id} className="flex items-center justify-between rounded-lg p-2.5">
-                  <div className="flex-1 min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-gray-800 dark:text-gray-100">
                       {tx.escrow?.title ?? tx.type}
                     </p>
@@ -180,13 +295,9 @@ export default function DashboardPage() {
                     </span>
                     <a
                       href={`https://stellar.expert/explorer/testnet/tx/${tx.txHash}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                      target="_blank" rel="noopener noreferrer"
                       className="text-xs text-violet-500 hover:text-violet-600"
-                      title="View on explorer"
-                    >
-                      ↗
-                    </a>
+                    >↗</a>
                   </div>
                 </div>
               ))}

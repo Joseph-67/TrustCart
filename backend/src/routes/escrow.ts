@@ -374,3 +374,52 @@ function assertTransition(from: string, to: string): void {
 }
 
 export default router
+
+// ── PATCH /api/escrow/:id/milestones/:mid/status ──────────────────────────
+router.patch('/:id/milestones/:mid/status', async (req: AuthRequest, res, next) => {
+  try {
+    const { status } = z.object({
+      status: z.enum(['SUBMITTED', 'APPROVED', 'RELEASED']),
+    }).parse(req.body)
+
+    const escrow = await prisma.escrow.findUniqueOrThrow({
+      where: { id: req.params.id },
+      include: PARTY_INCLUDE,
+    })
+
+    if (escrow.initiatorId !== req.user!.id && escrow.counterpartyId !== req.user!.id) {
+      throw new AppError(403, 'Access denied', 'AUTH_FORBIDDEN')
+    }
+
+    // Only the counterparty (seller/freelancer) can submit; only initiator can approve/release
+    const isInitiator    = escrow.initiatorId === req.user!.id
+    const isCounterparty = escrow.counterpartyId === req.user!.id
+
+    if (status === 'SUBMITTED' && !isCounterparty) {
+      throw new AppError(403, 'Only the counterparty can submit a milestone', 'AUTH_FORBIDDEN')
+    }
+    if ((status === 'APPROVED' || status === 'RELEASED') && !isInitiator) {
+      throw new AppError(403, 'Only the escrow initiator can approve milestones', 'AUTH_FORBIDDEN')
+    }
+
+    const milestone = await prisma.milestone.update({
+      where: { id: req.params.mid, escrowId: req.params.id },
+      data: { status },
+    })
+
+    // Log the milestone event on the parent escrow
+    await prisma.escrowEvent.create({
+      data: {
+        id: uuid(),
+        escrowId: req.params.id,
+        actorId: req.user!.id,
+        type: `MILESTONE_${status}`,
+        metadata: JSON.stringify({ milestoneId: req.params.mid, title: milestone.title }),
+      },
+    })
+
+    res.json({ milestone })
+  } catch (err) {
+    next(err)
+  }
+})

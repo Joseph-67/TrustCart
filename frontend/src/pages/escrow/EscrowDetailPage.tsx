@@ -13,6 +13,7 @@ import { cn, formatRelativeTime, getStatusClass, shortenAddress, formatXLM } fro
 import api from '@/lib/api'
 import DisputeModal from '@/components/escrow/DisputeModal'
 import { EscrowEvent, Milestone } from '@/types/escrow'
+import MilestoneActions from '@/components/escrow/MilestoneActions'
 
 // ── Status timeline config ──────────────────────────────────────────────────
 const TIMELINE = [
@@ -199,11 +200,14 @@ export default function EscrowDetailPage() {
                     <div>
                       <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{m.title}</p>
                       {m.description && <p className="text-xs text-gray-500 mt-0.5">{m.description}</p>}
+                      <p className="mt-0.5 text-xs font-semibold text-gray-600 dark:text-gray-400">{m.amount} XLM</p>
                     </div>
-                    <div className="text-right">
-                      <p className="text-sm font-semibold text-gray-800 dark:text-gray-100">{m.amount} XLM</p>
-                      <span className={getStatusClass(m.status)}>{m.status}</span>
-                    </div>
+                    <MilestoneActions
+                      escrowId={escrow.id}
+                      milestone={m}
+                      isInitiator={isInitiator}
+                      isCounterparty={isCounterparty}
+                    />
                   </div>
                 ))}
               </div>
