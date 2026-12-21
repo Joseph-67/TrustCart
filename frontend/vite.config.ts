@@ -8,10 +8,6 @@ export default defineConfig({
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
-    // Prefer the 'default' export condition (lib/index.js) over 'browser' (UMD bundle)
-    // This ensures named exports like Address, Contract etc. work correctly
-    conditions: ['default', 'module', 'import'],
-    mainFields: ['module', 'main'],
   },
   server: {
     port: 5173,

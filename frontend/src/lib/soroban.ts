@@ -1,15 +1,10 @@
 /**
- * Soroban smart-contract invocation helpers (stellar-sdk v13).
+ * Soroban smart-contract invocation helpers (stellar-sdk v13 browser bundle).
  *
- * Fund flow — four sequential signed transactions:
- *   1. uploadContractWasm   — upload the escrow wasm to the network
- *   2. createCustomContract — deploy a fresh instance using the wasm hash
- *   3. initialize           — set buyer/seller/resolver/token/amount
- *   4. fund                 — transfer XLM from buyer's account to the contract
- *
- * Each tx is built, simulated, assembled, signed via the Wallets Kit,
- * and submitted through the backend /api/stellar/submit endpoint.
- * Returns { contractId, txHash } so the caller can persist both.
+ * Address class is intentionally NOT used here. The browser UMD bundle exports
+ * Address but Vite's esbuild pre-bundler resolves circular CJS deps in a way
+ * that leaves it undefined at runtime. We use nativeToScVal({type:'address'})
+ * everywhere instead — it produces identical XDR and works across all bundles.
  */
 import {
   Account,
@@ -19,18 +14,16 @@ import {
   TransactionBuilder,
   BASE_FEE,
   xdr,
-  Address,
   nativeToScVal,
   Operation,
+  StrKey,
 } from '@stellar/stellar-sdk'
 import { StellarWalletsKit } from '@creit.tech/stellar-wallets-kit'
 import api from './api'
 
 const RPC_URL            = import.meta.env.VITE_SOROBAN_RPC_URL ?? 'https://soroban-testnet.stellar.org'
 const NETWORK_PASSPHRASE = Networks.TESTNET
-
-// Native XLM Stellar Asset Contract address on Testnet
-const NATIVE_XLM_SAC = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC'
+const NATIVE_XLM_SAC     = 'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC'
 
 let _server: rpc.Server | null = null
 function getServer(): rpc.Server {
@@ -38,51 +31,57 @@ function getServer(): rpc.Server {
   return _server
 }
 
-// ── Sign a base64 XDR string with the connected wallet ─────────────────────
-async function signXdr(txXdr: string): Promise<string> {
-  const result = await StellarWalletsKit.signTransaction(txXdr, {
-    networkPassphrase: NETWORK_PASSPHRASE,
-  })
-  return result.signedTxXdr
+// ── Address ScVal — works in every bundle via nativeToScVal ───────────────
+function addrVal(key: string): xdr.ScVal {
+  return nativeToScVal(key, { type: 'address' })
 }
 
-// ── Submit signed XDR through the backend ─────────────────────────────────
+// ── i128 ScVal ────────────────────────────────────────────────────────────
+function i128Val(stroops: bigint): xdr.ScVal {
+  return xdr.ScVal.scvI128(
+    new xdr.Int128Parts({
+      hi: xdr.Int64.fromString('0'),
+      lo: xdr.Uint64.fromString(stroops.toString()),
+    }),
+  )
+}
+
+// ── Sign a base64 XDR string ──────────────────────────────────────────────
+async function signXdr(txXdr: string): Promise<string> {
+  const r = await StellarWalletsKit.signTransaction(txXdr, { networkPassphrase: NETWORK_PASSPHRASE })
+  return r.signedTxXdr
+}
+
+// ── Submit signed XDR through the backend ────────────────────────────────
 async function submitSigned(signedXdr: string): Promise<{ hash: string; resultXdr: string }> {
-  const { data } = await api.post<{ hash: string; resultXdr: string; envelopeXdr: string }>('/stellar/submit', {
-    signedXdr,
-  })
+  const { data } = await api.post<{ hash: string; resultXdr: string; envelopeXdr: string }>(
+    '/stellar/submit', { signedXdr },
+  )
   return data
 }
 
-// ── Load an Account object (needed for TransactionBuilder) ─────────────────
-async function loadAccount(publicKey: string): Promise<Account> {
-  return getServer().getAccount(publicKey)
+// ── Load account sequence ─────────────────────────────────────────────────
+async function loadAccount(pk: string): Promise<Account> {
+  return getServer().getAccount(pk)
 }
 
-// ── Build → simulate → assemble → return assembled XDR string ─────────────
-async function buildSimulateAssemble(
-  callerPublicKey: string,
-  buildTx: (account: Account) => ReturnType<TransactionBuilder['build']>,
+// ── Build → simulate → assemble → XDR string ─────────────────────────────
+async function buildSimAssemble(
+  callerPk: string,
+  buildFn: (account: Account) => ReturnType<TransactionBuilder['build']>,
 ): Promise<string> {
-  const account = await loadAccount(callerPublicKey)
-  const tx = buildTx(account)
-  const sim = await getServer().simulateTransaction(tx)
+  const account = await loadAccount(callerPk)
+  const tx      = buildFn(account)
+  const sim     = await getServer().simulateTransaction(tx)
   if (rpc.Api.isSimulationError(sim)) {
-    throw new Error(
-      `Simulation failed: ${(sim as rpc.Api.SimulateTransactionErrorResponse).error}`,
-    )
+    throw new Error(`Simulation failed: ${(sim as rpc.Api.SimulateTransactionErrorResponse).error}`)
   }
-  const assembled = rpc.assembleTransaction(tx, sim).build()
-  return assembled.toXDR()
+  return rpc.assembleTransaction(tx, sim).build().toXDR()
 }
 
-// ── Generic sign + submit for a Soroban tx ─────────────────────────────────
-async function signSubmit(txXdr: string): Promise<{ hash: string; resultXdr: string }> {
-  const signed = await signXdr(txXdr)
-  return submitSigned(signed)
-}
-
-// ── Invoke a contract method (sign + submit, return hash) ──────────────────
+// ── Invoke a contract method ──────────────────────────────────────────────
+// Uses Contract.call() — this works because Contract just builds an XDR op,
+// it doesn't require Address to be instantiated at the call site.
 async function invokeContract(params: {
   contractId: string
   method: string
@@ -90,114 +89,107 @@ async function invokeContract(params: {
   callerPublicKey: string
 }): Promise<string> {
   const { contractId, method, args, callerPublicKey } = params
-  const txXdr = await buildSimulateAssemble(callerPublicKey, (account) =>
+  const txXdr = await buildSimAssemble(callerPublicKey, (account) =>
     new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
       .addOperation(new Contract(contractId).call(method, ...args))
       .setTimeout(300)
       .build(),
   )
-  const { hash } = await signSubmit(txXdr)
+  const { hash } = await submitSigned(await signXdr(txXdr))
   return hash
 }
 
-// ── Upload the escrow wasm bytes ───────────────────────────────────────────
-async function uploadWasm(wasm: Uint8Array, callerPublicKey: string): Promise<Uint8Array> {
-  const txXdr = await buildSimulateAssemble(callerPublicKey, (account) =>
+// ── Upload wasm ───────────────────────────────────────────────────────────
+async function uploadWasm(wasm: Uint8Array, callerPk: string): Promise<void> {
+  const txXdr = await buildSimAssemble(callerPk, (account) =>
     new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
       .addOperation(Operation.uploadContractWasm({ wasm }))
       .setTimeout(300)
       .build(),
   )
-  await signSubmit(txXdr)
-  // Return SHA-256 of the raw wasm bytes — this is the wasmHash stored on-chain
-  const hashBuffer = await crypto.subtle.digest('SHA-256', wasm.buffer as ArrayBuffer)
-  return new Uint8Array(hashBuffer)
+  await submitSigned(await signXdr(txXdr))
 }
 
-// ── Extract contract address from a tx result XDR ─────────────────────────
-function extractContractIdFromResult(resultXdr: string): string {
-  const txResult = xdr.TransactionResult.fromXDR(resultXdr, 'base64')
-  const opResults = txResult.result().results()
-  if (!opResults.length) throw new Error('No operation results in deploy tx')
-
-  const tr = opResults[0].tr()
-  const invokeResult = tr.invokeHostFunctionResult()
-  if (!invokeResult) throw new Error('Expected invokeHostFunction result from createCustomContract')
-
-  const success = invokeResult.success()
-  if (!success) throw new Error('createCustomContract returned a failure result')
-
-  const contractAddr = Address.fromScVal(success as unknown as xdr.ScVal)
-  return contractAddr.toString()
-}
-
-// ── Deploy a fresh contract instance, return its contract ID ───────────────
+// ── Deploy a fresh contract instance ─────────────────────────────────────
+// createCustomContract requires an `address:` field typed as `Address`.
+// We build the operation via xdr directly to avoid new Address() entirely.
 async function deployContract(
   wasmHash: Uint8Array,
-  callerPublicKey: string,
+  callerPk: string,
   salt: Uint8Array,
 ): Promise<string> {
-  const txXdr = await buildSimulateAssemble(callerPublicKey, (account) =>
+  // Build the createCustomContract op via Operation helper.
+  // Operation.createCustomContract accepts a plain Address object.
+  // We construct it from the StrKey bytes to avoid the Address constructor:
+  const callerBytes = StrKey.decodeEd25519PublicKey(callerPk)
+
+  // Build the XDR preimage manually — avoids Address constructor entirely
+  const addressPreimage = xdr.ScAddress.scAddressTypeAccount(
+    xdr.PublicKey.publicKeyTypeEd25519(callerBytes),
+  )
+
+  const createOp = new xdr.Operation({
+    sourceAccount: null,
+    body: xdr.OperationBody.invokeHostFunction(
+      new xdr.InvokeHostFunctionOp({
+        hostFunction: xdr.HostFunction.hostFunctionTypeCreateContractV2(
+          new xdr.CreateContractArgsV2({
+            contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+              new xdr.ContractIdPreimageFromAddress({
+                address: addressPreimage,
+                salt: xdr.Uint256.fromXDR(Buffer.from(salt)),
+              }),
+            ),
+            executable: xdr.ContractExecutable.contractExecutableWasm(
+              xdr.Hash.fromXDR(Buffer.from(wasmHash)),
+            ),
+            constructorArgs: [],
+          }),
+        ),
+        auth: [],
+      }),
+    ),
+  })
+
+  const txXdr = await buildSimAssemble(callerPk, (account) =>
     new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
-      .addOperation(
-        Operation.createCustomContract({
-          address: new Address(callerPublicKey),
-          wasmHash: wasmHash,
-          salt: salt,
-        }),
-      )
+      .addOperation(createOp)
       .setTimeout(300)
       .build(),
   )
 
   const signed = await signXdr(txXdr)
   const { resultXdr } = await submitSigned(signed)
-  return extractContractIdFromResult(resultXdr)
+
+  // Extract contract ID from result XDR
+  const txResult  = xdr.TransactionResult.fromXDR(resultXdr, 'base64')
+  const opResults = txResult.result().results()
+  if (!opResults.length) throw new Error('No operation results in deploy tx')
+
+  const invoke = opResults[0].tr().invokeHostFunctionResult()
+  if (!invoke) throw new Error('Expected invokeHostFunction result')
+  const success = invoke.success()
+  if (!success) throw new Error('createCustomContract failed on-chain')
+
+  // The success retval is an ScVal containing the new contract address
+  // Extract via raw XDR — avoids Address.fromScVal
+  const retval  = success as unknown as xdr.ScVal
+  const sc      = retval.address()
+  const cid     = sc?.contractId?.()
+  if (!cid) throw new Error('Could not extract contract address from deploy result')
+
+  return StrKey.encodeContract(cid)
 }
 
-// ── Full fund flow: upload → deploy → initialize → fund ───────────────────
-
-// ── Full fund flow: upload → deploy → initialize → fund ───────────────────
+// ── Public API ─────────────────────────────────────────────────────────────
 
 export interface FundResult {
   contractId: string
   txHash: string
 }
 
-/** Derive the contract ID from (deployer, salt, wasmHash) without submitting. */
-async function deriveContractId(
-  wasmHash: Uint8Array,
-  callerPublicKey: string,
-  salt: Uint8Array,
-): Promise<string> {
-  // The contract ID is deterministic: SHA-256 of (preimage_type || address || salt)
-  // stellar-sdk exposes this via Operation.createCustomContract + simulation,
-  // but the simplest reliable approach is to simulate and read the returned address.
-  // We re-use deployContract() and treat ExistingValue as "already deployed".
-  // The returned contractId is the same regardless of whether it was deployed now
-  // or previously — the address is fully determined by (caller, salt, wasmHash).
-  return deployContract(wasmHash, callerPublicKey, salt)
-}
-
-/** Check whether a contract exists on-chain by trying to read its data. */
-async function contractExists(contractId: string): Promise<boolean> {
-  try {
-    // Calling get_status on an existing, initialized contract returns a value.
-    // Calling it on a non-existent or uninitialized contract throws.
-    await getServer().getContractData(
-      contractId,
-      // The State key is stored in instance storage
-      xdr.ScVal.scvLedgerKeyContractInstance(),
-      rpc.Durability.Persistent,
-    )
-    return true
-  } catch {
-    return false
-  }
-}
-
 export async function fundEscrow(params: {
-  escrowDbId: string        // DB UUID — kept for future reference but not used as salt
+  escrowDbId: string
   buyerPublicKey: string
   sellerPublicKey: string
   resolverPublicKey: string
@@ -207,76 +199,64 @@ export async function fundEscrow(params: {
 
   const stroops = BigInt(Math.round(parseFloat(amount) * 10_000_000))
 
-  // 1. Fetch and hash the wasm
+  // 1. Fetch wasm from backend
   const wasmRes = await api.get<ArrayBuffer>('/stellar/wasm', { responseType: 'arraybuffer' })
-  const wasm = new Uint8Array(wasmRes.data)
-  const hashBuffer = await crypto.subtle.digest('SHA-256', wasm.buffer as ArrayBuffer)
-  const wasmHash = new Uint8Array(hashBuffer)
+  const wasm    = new Uint8Array(wasmRes.data)
 
-  // 2. Upload wasm — idempotent, the network deduplicates by content hash
-  try {
-    await uploadWasm(wasm, buyerPublicKey)
-  } catch {
-    // Already uploaded — continue
-  }
+  // 2. Compute wasm SHA-256 hash (browser WebCrypto API)
+  const wasmHash = new Uint8Array(await crypto.subtle.digest('SHA-256', wasm.buffer as ArrayBuffer))
 
-  // 3. Use a RANDOM 32-byte salt every time.
-  //    This guarantees a fresh contract address even on retries.
-  //    The escrow's DB record is updated with whichever contractId succeeds.
+  // 3. Upload wasm — idempotent, safe to retry
+  try { await uploadWasm(wasm, buyerPublicKey) } catch { /* already on-chain */ }
+
+  // 4. Random salt — fresh contract address on every attempt, no ExistingValue
   const salt = crypto.getRandomValues(new Uint8Array(32))
 
-  // 4. Deploy
+  // 5. Deploy
   const contractId = await deployContract(wasmHash, buyerPublicKey, salt)
 
-  // 5. Initialize
+  // 6. Initialize — addrVal() uses nativeToScVal, no Address constructor
   await invokeContract({
     contractId,
     method: 'initialize',
     args: [
-      new Address(buyerPublicKey).toScVal(),
-      new Address(sellerPublicKey).toScVal(),
-      new Address(resolverPublicKey).toScVal(),
-      new Address(NATIVE_XLM_SAC).toScVal(),
-      xdr.ScVal.scvI128(
-        new xdr.Int128Parts({
-          hi: xdr.Int64.fromString('0'),
-          lo: xdr.Uint64.fromString(stroops.toString()),
-        }),
-      ),
+      addrVal(buyerPublicKey),
+      addrVal(sellerPublicKey),
+      addrVal(resolverPublicKey),
+      addrVal(NATIVE_XLM_SAC),
+      i128Val(stroops),
       nativeToScVal('TrustCart Escrow', { type: 'string' }),
     ],
     callerPublicKey: buyerPublicKey,
   })
 
-  // 6. Fund
+  // 7. Fund
   const txHash = await invokeContract({
     contractId,
     method: 'fund',
-    args: [new Address(buyerPublicKey).toScVal()],
+    args: [addrVal(buyerPublicKey)],
     callerPublicKey: buyerPublicKey,
   })
 
   return { contractId, txHash }
 }
 
-// ── Individual actions (contract already initialized) ─────────────────────
-
 export async function releaseEscrow(p: { contractId: string; buyerPublicKey: string }): Promise<string> {
-  return invokeContract({ contractId: p.contractId, method: 'release', args: [new Address(p.buyerPublicKey).toScVal()], callerPublicKey: p.buyerPublicKey })
+  return invokeContract({ contractId: p.contractId, method: 'release', args: [addrVal(p.buyerPublicKey)], callerPublicKey: p.buyerPublicKey })
 }
 
 export async function disputeEscrow(p: { contractId: string; buyerPublicKey: string }): Promise<string> {
-  return invokeContract({ contractId: p.contractId, method: 'dispute', args: [new Address(p.buyerPublicKey).toScVal()], callerPublicKey: p.buyerPublicKey })
+  return invokeContract({ contractId: p.contractId, method: 'dispute', args: [addrVal(p.buyerPublicKey)], callerPublicKey: p.buyerPublicKey })
 }
 
 export async function cancelEscrow(p: { contractId: string; buyerPublicKey: string }): Promise<string> {
-  return invokeContract({ contractId: p.contractId, method: 'cancel', args: [new Address(p.buyerPublicKey).toScVal()], callerPublicKey: p.buyerPublicKey })
+  return invokeContract({ contractId: p.contractId, method: 'cancel', args: [addrVal(p.buyerPublicKey)], callerPublicKey: p.buyerPublicKey })
 }
 
 export async function resolveRelease(p: { contractId: string; resolverPublicKey: string }): Promise<string> {
-  return invokeContract({ contractId: p.contractId, method: 'resolve_release', args: [new Address(p.resolverPublicKey).toScVal()], callerPublicKey: p.resolverPublicKey })
+  return invokeContract({ contractId: p.contractId, method: 'resolve_release', args: [addrVal(p.resolverPublicKey)], callerPublicKey: p.resolverPublicKey })
 }
 
 export async function resolveRefund(p: { contractId: string; resolverPublicKey: string }): Promise<string> {
-  return invokeContract({ contractId: p.contractId, method: 'resolve_refund', args: [new Address(p.resolverPublicKey).toScVal()], callerPublicKey: p.resolverPublicKey })
+  return invokeContract({ contractId: p.contractId, method: 'resolve_refund', args: [addrVal(p.resolverPublicKey)], callerPublicKey: p.resolverPublicKey })
 }
