@@ -111,74 +111,88 @@ async function uploadWasm(wasm: Uint8Array, callerPk: string): Promise<void> {
 }
 
 // ── Deploy a fresh contract instance ─────────────────────────────────────
-// createCustomContract requires an `address:` field typed as `Address`.
-// We build the operation via xdr directly to avoid new Address() entirely.
 async function deployContract(
   wasmHash: Uint8Array,
   callerPk: string,
   salt: Uint8Array,
 ): Promise<string> {
-  // Build the createCustomContract op via Operation helper.
-  // Operation.createCustomContract accepts a plain Address object.
-  // We construct it from the StrKey bytes to avoid the Address constructor:
-  const callerBytes = StrKey.decodeEd25519PublicKey(callerPk)
-
-  // Build the XDR preimage manually — avoids Address constructor entirely
+  const callerBytes     = StrKey.decodeEd25519PublicKey(callerPk)
   const addressPreimage = xdr.ScAddress.scAddressTypeAccount(
     xdr.PublicKey.publicKeyTypeEd25519(callerBytes),
   )
 
-  const createOp = new xdr.Operation({
-    sourceAccount: null,
-    body: xdr.OperationBody.invokeHostFunction(
-      new xdr.InvokeHostFunctionOp({
-        hostFunction: xdr.HostFunction.hostFunctionTypeCreateContractV2(
-          new xdr.CreateContractArgsV2({
-            contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
-              new xdr.ContractIdPreimageFromAddress({
-                address: addressPreimage,
-                salt: xdr.Uint256.fromXDR(Buffer.from(salt)),
+  const account = await loadAccount(callerPk)
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
+    .addOperation(
+      new xdr.Operation({
+        sourceAccount: null,
+        body: xdr.OperationBody.invokeHostFunction(
+          new xdr.InvokeHostFunctionOp({
+            hostFunction: xdr.HostFunction.hostFunctionTypeCreateContractV2(
+              new xdr.CreateContractArgsV2({
+                contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+                  new xdr.ContractIdPreimageFromAddress({
+                    address: addressPreimage,
+                    // Pass raw 32 bytes directly — NOT fromXDR
+                    salt: salt as unknown as ReturnType<typeof xdr.Uint256.fromXDR>,
+                  }),
+                ),
+                executable: xdr.ContractExecutable.contractExecutableWasm(
+                  // Pass raw 32 bytes directly — NOT fromXDR
+                  wasmHash as unknown as ReturnType<typeof xdr.Hash.fromXDR>,
+                ),
+                constructorArgs: [],
               }),
             ),
-            executable: xdr.ContractExecutable.contractExecutableWasm(
-              xdr.Hash.fromXDR(Buffer.from(wasmHash)),
-            ),
-            constructorArgs: [],
+            auth: [],
           }),
         ),
-        auth: [],
       }),
-    ),
-  })
+    )
+    .setTimeout(300)
+    .build()
 
-  const txXdr = await buildSimAssemble(callerPk, (account) =>
-    new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: NETWORK_PASSPHRASE })
-      .addOperation(createOp)
-      .setTimeout(300)
-      .build(),
-  )
+  const sim = await getServer().simulateTransaction(tx)
+  if (rpc.Api.isSimulationError(sim)) {
+    throw new Error(`Deploy simulation failed: ${(sim as rpc.Api.SimulateTransactionErrorResponse).error}`)
+  }
 
-  const signed = await signXdr(txXdr)
+  // ── Extract contract ID from the simulation return value ──────────────
+  // The simulation returns the contract address as the retval — this is
+  // more reliable than parsing the submit result XDR.
+  const simSuccess = sim as rpc.Api.SimulateTransactionSuccessResponse
+  if (simSuccess.result?.retval) {
+    try {
+      const retval  = simSuccess.result.retval as unknown as xdr.ScVal
+      const scAddr  = retval.address?.()
+      const cidBytes = scAddr?.contractId?.()
+      if (cidBytes) {
+        // Got it from simulation — now sign and submit the assembled tx
+        const assembled = rpc.assembleTransaction(tx, sim).build()
+        const signed    = await signXdr(assembled.toXDR())
+        await submitSigned(signed) // fire and forget result — we have the ID
+        return StrKey.encodeContract(cidBytes)
+      }
+    } catch { /* fall through to submit path */ }
+  }
+
+  // Fallback: assemble, sign, submit, parse result XDR
+  const assembled  = rpc.assembleTransaction(tx, sim).build()
+  const signed     = await signXdr(assembled.toXDR())
   const { resultXdr } = await submitSigned(signed)
 
-  // Extract contract ID from result XDR
-  const txResult  = xdr.TransactionResult.fromXDR(resultXdr, 'base64')
-  const opResults = txResult.result().results()
-  if (!opResults.length) throw new Error('No operation results in deploy tx')
+  try {
+    const txResult  = xdr.TransactionResult.fromXDR(resultXdr, 'base64')
+    const opResults = txResult.result().results()
+    if (opResults.length) {
+      const ihf     = opResults[0].tr().invokeHostFunctionResult()
+      const success = ihf?.success() as unknown as xdr.ScVal | undefined
+      const cidBytes = success?.address?.()?.contractId?.()
+      if (cidBytes) return StrKey.encodeContract(cidBytes)
+    }
+  } catch { /* ignore parse errors */ }
 
-  const invoke = opResults[0].tr().invokeHostFunctionResult()
-  if (!invoke) throw new Error('Expected invokeHostFunction result')
-  const success = invoke.success()
-  if (!success) throw new Error('createCustomContract failed on-chain')
-
-  // The success retval is an ScVal containing the new contract address
-  // Extract via raw XDR — avoids Address.fromScVal
-  const retval  = success as unknown as xdr.ScVal
-  const sc      = retval.address()
-  const cid     = sc?.contractId?.()
-  if (!cid) throw new Error('Could not extract contract address from deploy result')
-
-  return StrKey.encodeContract(cid)
+  throw new Error('Could not extract contract ID from deploy result. Check Stellar Testnet explorer.')
 }
 
 // ── Public API ─────────────────────────────────────────────────────────────
