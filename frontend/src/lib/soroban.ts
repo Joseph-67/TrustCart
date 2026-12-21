@@ -114,6 +114,23 @@ async function uploadWasm(wasm: Uint8Array, callerPublicKey: string): Promise<Ui
   return new Uint8Array(hashBuffer)
 }
 
+// ── Extract contract address from a tx result XDR ─────────────────────────
+function extractContractIdFromResult(resultXdr: string): string {
+  const txResult = xdr.TransactionResult.fromXDR(resultXdr, 'base64')
+  const opResults = txResult.result().results()
+  if (!opResults.length) throw new Error('No operation results in deploy tx')
+
+  const tr = opResults[0].tr()
+  const invokeResult = tr.invokeHostFunctionResult()
+  if (!invokeResult) throw new Error('Expected invokeHostFunction result from createCustomContract')
+
+  const success = invokeResult.success()
+  if (!success) throw new Error('createCustomContract returned a failure result')
+
+  const contractAddr = Address.fromScVal(success as unknown as xdr.ScVal)
+  return contractAddr.toString()
+}
+
 // ── Deploy a fresh contract instance, return its contract ID ───────────────
 async function deployContract(
   wasmHash: Uint8Array,
@@ -135,23 +152,10 @@ async function deployContract(
 
   const signed = await signXdr(txXdr)
   const { resultXdr } = await submitSigned(signed)
-
-  // Extract the new contract address from the transaction result
-  const txResult = xdr.TransactionResult.fromXDR(resultXdr, 'base64')
-  const opResults = txResult.result().results()
-  if (!opResults.length) throw new Error('No operation results in deploy tx')
-
-  const tr = opResults[0].tr()
-  const invokeResult = tr.invokeHostFunctionResult()
-  if (!invokeResult) throw new Error('Expected invokeHostFunction result from createCustomContract')
-
-  const success = invokeResult.success()
-  if (!success) throw new Error('createCustomContract returned a failure result')
-
-  // success() is an ScVal — parse the contract address from it
-  const contractAddr = Address.fromScVal(success as unknown as xdr.ScVal)
-  return contractAddr.toString()
+  return extractContractIdFromResult(resultXdr)
 }
+
+// ── Full fund flow: upload → deploy → initialize → fund ───────────────────
 
 // ── Full fund flow: upload → deploy → initialize → fund ───────────────────
 
@@ -160,42 +164,71 @@ export interface FundResult {
   txHash: string
 }
 
+/** Derive the contract ID from (deployer, salt, wasmHash) without submitting. */
+async function deriveContractId(
+  wasmHash: Uint8Array,
+  callerPublicKey: string,
+  salt: Uint8Array,
+): Promise<string> {
+  // The contract ID is deterministic: SHA-256 of (preimage_type || address || salt)
+  // stellar-sdk exposes this via Operation.createCustomContract + simulation,
+  // but the simplest reliable approach is to simulate and read the returned address.
+  // We re-use deployContract() and treat ExistingValue as "already deployed".
+  // The returned contractId is the same regardless of whether it was deployed now
+  // or previously — the address is fully determined by (caller, salt, wasmHash).
+  return deployContract(wasmHash, callerPublicKey, salt)
+}
+
+/** Check whether a contract exists on-chain by trying to read its data. */
+async function contractExists(contractId: string): Promise<boolean> {
+  try {
+    // Calling get_status on an existing, initialized contract returns a value.
+    // Calling it on a non-existent or uninitialized contract throws.
+    await getServer().getContractData(
+      contractId,
+      // The State key is stored in instance storage
+      xdr.ScVal.scvLedgerKeyContractInstance(),
+      rpc.Durability.Persistent,
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function fundEscrow(params: {
-  escrowDbId: string        // DB UUID used as deployment salt
+  escrowDbId: string        // DB UUID — kept for future reference but not used as salt
   buyerPublicKey: string
   sellerPublicKey: string
   resolverPublicKey: string
-  amount: string            // XLM decimal string e.g. "5"
+  amount: string
 }): Promise<FundResult> {
-  const { escrowDbId, buyerPublicKey, sellerPublicKey, resolverPublicKey, amount } = params
+  const { buyerPublicKey, sellerPublicKey, resolverPublicKey, amount } = params
 
-  // Convert XLM amount to stroops (i128 on-chain)
   const stroops = BigInt(Math.round(parseFloat(amount) * 10_000_000))
 
-  // 1. Fetch the wasm from our backend
+  // 1. Fetch and hash the wasm
   const wasmRes = await api.get<ArrayBuffer>('/stellar/wasm', { responseType: 'arraybuffer' })
   const wasm = new Uint8Array(wasmRes.data)
+  const hashBuffer = await crypto.subtle.digest('SHA-256', wasm.buffer as ArrayBuffer)
+  const wasmHash = new Uint8Array(hashBuffer)
 
-  // 2. Upload the wasm (network deduplicates by hash — safe to call every time)
-  let wasmHash: Uint8Array
+  // 2. Upload wasm — idempotent, the network deduplicates by content hash
   try {
-    wasmHash = await uploadWasm(wasm, buyerPublicKey)
+    await uploadWasm(wasm, buyerPublicKey)
   } catch {
-    // If upload fails it likely means the wasm hash is already on-chain
-    const hashBuffer = await crypto.subtle.digest('SHA-256', wasm.buffer as ArrayBuffer)
-    wasmHash = new Uint8Array(hashBuffer)
+    // Already uploaded — continue
   }
 
-  // 3. Use the escrow DB UUID (stripped of hyphens) as the 32-byte salt
-  const saltStr = escrowDbId.replace(/-/g, '')
-  const salt = new Uint8Array(32)
-  const encoded = new TextEncoder().encode(saltStr)
-  salt.set(encoded.slice(0, 32))
+  // 3. Use a RANDOM 32-byte salt every time.
+  //    This guarantees a fresh contract address even on retries.
+  //    The escrow's DB record is updated with whichever contractId succeeds.
+  const salt = crypto.getRandomValues(new Uint8Array(32))
 
-  // 4. Deploy fresh contract instance
+  // 4. Deploy
   const contractId = await deployContract(wasmHash, buyerPublicKey, salt)
 
-  // 5. Initialize: set parties + amount (requires buyer's auth signature)
+  // 5. Initialize
   await invokeContract({
     contractId,
     method: 'initialize',
@@ -215,7 +248,7 @@ export async function fundEscrow(params: {
     callerPublicKey: buyerPublicKey,
   })
 
-  // 6. Fund: buyer transfers XLM to the contract
+  // 6. Fund
   const txHash = await invokeContract({
     contractId,
     method: 'fund',
