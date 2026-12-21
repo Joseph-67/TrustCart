@@ -93,7 +93,7 @@ export default function DisputeModal({ open, onClose, escrow, callerPublicKey, o
           </button>
           <button
             onClick={handleDispute}
-            disabled={loading || reason.trim().length < 10}
+            disabled={loading || reason.trim().length < 3}
             className="btn flex-1 bg-red-500 text-white hover:bg-red-600 disabled:opacity-60"
           >
             {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Flag className="mr-2 h-4 w-4" />}

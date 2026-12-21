@@ -84,6 +84,7 @@ export default function CreateEscrowPage() {
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [selectedCategory, setSelectedCategory] = useState<EscrowCategory | null>(null)
+  const [submitting, setSubmitting] = useState(false)
 
   const catConfig = CATEGORIES.find((c) => c.id === selectedCategory)
 
@@ -93,7 +94,7 @@ export default function CreateEscrowPage() {
     control,
     setValue,
     getValues,
-    formState: { errors, isSubmitting },
+    formState: { errors },
   } = useForm<FormData>({
     resolver: zodResolver(schema),
     defaultValues: { milestones: [] },
@@ -132,6 +133,7 @@ export default function CreateEscrowPage() {
 
   // Final submit
   const onSubmit = async (data: FormData) => {
+    setSubmitting(true)
     try {
       const catCfg = CATEGORIES.find((c) => c.id === data.category)!
       const escrow = await createEscrow({
@@ -149,6 +151,8 @@ export default function CreateEscrowPage() {
         : (err as { response?: { data?: { error?: string } } })?.response?.data?.error
         ?? 'Unknown error'
       toast.error('Could not create escrow', { description: msg })
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -453,10 +457,10 @@ export default function CreateEscrowPage() {
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={submitting}
               className="btn bg-violet-500 text-white hover:bg-violet-600 disabled:opacity-60"
             >
-              {isSubmitting ? (
+              {submitting ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Creating…</>
               ) : (
                 <><ShieldCheck className="mr-2 h-4 w-4" /> Create Escrow</>

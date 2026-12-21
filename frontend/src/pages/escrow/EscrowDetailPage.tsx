@@ -38,7 +38,9 @@ export default function EscrowDetailPage() {
 
   const isInitiator    = escrow.initiator.userId === user?.id
   const isCounterparty = escrow.counterparty.userId === user?.id
-  const isBuyer        = escrow.initiator.role === 'BUYER' ? isInitiator : isCounterparty
+  // The "payer" role — whoever initiated the escrow — can Release/Dispute/Cancel.
+  // This covers BUYER (Marketplace), CLIENT (Freelance/Service) equally.
+  const isBuyer        = isInitiator
   const myKey          = publicKey ?? ''
   const statusIdx      = STATUS_ORDER.indexOf(escrow.status)
   const isFinal        = ['RELEASED', 'CANCELLED', 'REFUNDED', 'COMPLETED'].includes(escrow.status)
